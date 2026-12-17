@@ -33,6 +33,18 @@ e.g. `מאפים - חלבי`, automatically adds a new filter chip.
 
 The recipe's photo is the first picture inside the Word document.
 
+### A recipe with more than one kashrut
+Keep the file in one folder, e.g. `קינוחים - חלבי`, and add a line anywhere in the document, usually right
+under the title:
+
+```
+כשרות: חלבי, פרווה
+```
+
+The site then shows both badges, and the recipe appears under both kashrut filters. "לא חלבי" still shows
+it, because it can be made פרווה. The line itself is not shown as recipe text. Separators like `,` `/` `או`
+and `ו` all work. Unknown words are ignored, with a warning in the sync log.
+
 ### Want it on the site right now?
 GitHub → **Actions** → *Sync recipes from Drive and deploy* → **Run workflow**, or:
 

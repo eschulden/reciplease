@@ -51,10 +51,12 @@
   function matches(r, { ignoreCat = false, ignoreKash = false } = {}) {
     if (!ignoreCat && state.cats.size && !state.cats.has(r.category)) return false;
     if (!ignoreKash && state.kash.size) {
-      const mode = state.kash.get(r.kashrut);
-      if (mode === "out") return false;
+      // A recipe can be several kinds (e.g. חלבי + פרווה). "לא חלבי" hides it only if every kind
+      // it has is excluded; picking פרווה shows it if any kind it has is picked.
+      const allowed = r.kashrut.filter((k) => state.kash.get(k) !== "out");
+      if (r.kashrut.length && !allowed.length) return false;
       const anyIn = [...state.kash.values()].includes("in");
-      if (anyIn && mode !== "in") return false;
+      if (anyIn && !allowed.some((k) => state.kash.get(k) === "in")) return false;
     }
     if (state.q) {
       const words = norm(state.q).split(" ").filter(Boolean);
@@ -63,9 +65,13 @@
     return true;
   }
 
+  // counts per value; a recipe with several values counts under each. _total counts each recipe once.
   function countBy(key, ignore) {
-    const counts = {};
-    recipes.filter((r) => matches(r, ignore)).forEach((r) => { counts[r[key]] = (counts[r[key]] || 0) + 1; });
+    const counts = { _total: 0 };
+    recipes.filter((r) => matches(r, ignore)).forEach((r) => {
+      counts._total++;
+      [].concat(r[key]).forEach((v) => { counts[v] = (counts[v] || 0) + 1; });
+    });
     return counts;
   }
   const chip = (v, label, n, attrs, cls = "") =>
@@ -74,7 +80,7 @@
   // Dish type: several can be on at once; "כל המנות" clears the selection.
   function catChips(el, values) {
     const counts = countBy("category", { ignoreCat: true });
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const total = counts._total;
     el.innerHTML =
       chip(ALL, "כל המנות", total, `role="checkbox" aria-checked="${state.cats.size === 0}"`) +
       values.map((v) => chip(v, v, counts[v] || 0, `role="checkbox" aria-checked="${state.cats.has(v)}"`)).join("");
@@ -92,7 +98,7 @@
   // Kashrut: each press cycles off -> include -> exclude ("לא …", red) -> off; "הכל" clears.
   function kashChips(el, values) {
     const counts = countBy("kashrut", { ignoreKash: true });
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const total = counts._total;
     el.innerHTML =
       chip(ALL, "הכל", total, `aria-pressed="${state.kash.size === 0}"`) +
       values.map((v) => {
@@ -139,11 +145,11 @@
   }
   const badges = (r) =>
     (r.category ? `<span class="badge">${esc(r.category)}</span>` : "") +
-    (r.kashrut ? `<span class="badge k-${esc(r.kashrut)}">${esc(r.kashrut)}</span>` : "");
+    r.kashrut.map((k) => `<span class="badge k-${esc(k)}">${esc(k)}</span>`).join("");
 
   function render() {
     const cats = [...new Set(recipes.map((r) => r.category).filter(Boolean))].sort(sortBy(CAT_ORDER));
-    const kashes = [...new Set(recipes.map((r) => r.kashrut).filter(Boolean))].sort(sortBy(KASH_ORDER));
+    const kashes = [...new Set(recipes.flatMap((r) => r.kashrut))].sort(sortBy(KASH_ORDER));
     catChips($("cat-chips"), cats);
     kashChips($("kash-chips"), kashes);
 
@@ -391,10 +397,13 @@
     .then((data) => {
       recipes = data.recipes.map((r) => {
         const flat = (gs) => gs.flatMap((g) => [g.heading, ...g.items]).join(" ");
+        // Older data had kashrut as one string; now it is a list.
+        const kashrut = Array.isArray(r.kashrut) ? r.kashrut : r.kashrut ? [r.kashrut] : [];
         return {
           ...r,
+          kashrut,
           _title: norm(r.title),
-          _all: norm([r.title, r.category, r.kashrut, flat(r.ingredients), flat(r.steps), r.substitutions.join(" ")].join(" ")),
+          _all: norm([r.title, r.category, kashrut.join(" "), flat(r.ingredients), flat(r.steps), r.substitutions.join(" ")].join(" ")),
         };
       });
       const shared = importMenuFromHash();

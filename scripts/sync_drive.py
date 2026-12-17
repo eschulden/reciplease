@@ -136,6 +136,34 @@ def section_of(text):
     return None
 
 
+KASHRUT_LINE_RE = re.compile(r"^\s*כשרות\s*[:：\-–]\s*(.+)$")
+KASHRUT_WORDS = {"בשרי": "בשרי", "בשרית": "בשרי", "חלבי": "חלבי", "חלבית": "חלבי", "פרווה": "פרווה", "פרוה": "פרווה"}
+
+
+def parse_kashrut_line(text):
+    """'כשרות: חלבי, פרווה' -> ["חלבי", "פרווה"]; None if this is not a kashrut line."""
+    m = KASHRUT_LINE_RE.match(text)
+    if not m:
+        return None
+    words = re.split(r"[\s,/+|&]+|\bאו\b", m.group(1))
+    found = []
+    for w in words:
+        w = re.sub(r"^ו(?=(בשרי|חלבי|פרו))", "", w.strip(" .;()"))  # "ופרווה" -> "פרווה"
+        k = KASHRUT_WORDS.get(w)
+        if k and k not in found:
+            found.append(k)
+        elif w and w != "או":
+            log(f"  WARNING: unknown kashrut word {w!r} in {text!r}")
+    return found
+
+
+def merge_kashrut(folder_kash, extra):
+    """Folder kashrut first, then the extra ones from the document's כשרות line."""
+    out = [folder_kash] if folder_kash else []
+    out += [k for k in extra if k not in out]
+    return out
+
+
 def fold_empty_groups(groups):
     """Headings with no items under them were really list lines styled as headings: make them items."""
     out = []
@@ -156,6 +184,7 @@ def parse_docx(data, fallback_title):
     title = ""
     section = None
     ingredients, substitutions, steps, links, notes = [], [], [], [], []
+    kashrut = []
     group = None
     in_subs = False
 
@@ -172,6 +201,10 @@ def parse_docx(data, fallback_title):
         is_heading = style.startswith("Heading") or style == "Title"
         links += para_links(p) if section == SECTION_LINK or URL_RE.search(text) else []
         if not text:
+            continue
+        kash_line = parse_kashrut_line(text)
+        if kash_line is not None:  # "כשרות: חלבי, פרווה" labels the recipe; it is not content
+            kashrut += [k for k in kash_line if k not in kashrut]
             continue
         known = section_of(text)
         if known and style.startswith("Heading") and style != "Heading 1" and section is not None:
@@ -224,6 +257,7 @@ def parse_docx(data, fallback_title):
         "steps": steps,
         "notes": notes,
         "sourceUrl": source,
+        "kashrut": kashrut,
     }, image
 
 
@@ -335,11 +369,14 @@ def main():
                 thumb, full = save_images(image, fid, img_dir)
             except Exception as e:  # noqa: BLE001
                 log(f"  WARNING: bad image in {name}: {e}")
+        kashrut = merge_kashrut(kash, recipe["kashrut"])
+        if "בשרי" in kashrut and "חלבי" in kashrut:
+            log(f"  WARNING: {name} is marked both בשרי and חלבי")
         recipes.append({
             "id": fid,
             "title": recipe["title"],
             "category": cat,
-            "kashrut": kash,
+            "kashrut": kashrut,
             "image": thumb,
             "imageFull": full,
             "ingredients": recipe["ingredients"],
