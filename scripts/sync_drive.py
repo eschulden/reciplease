@@ -230,7 +230,8 @@ def parse_docx(data, fallback_title):
                 group = (grp, target)
             continue
         if section == SECTION_LINK:
-            if not URL_RE.search(text):
+            # the link paragraph shows only the site name ("krutit.co.il"); it is the source link, not a note
+            if not URL_RE.search(text) and not para_links(p):
                 notes.append(text)
             continue
         if in_subs:
